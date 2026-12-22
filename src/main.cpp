@@ -1164,6 +1164,13 @@ static void recordVisit() {
 }
 
 static void handleAnalytics(AsyncWebServerRequest *request) {
+  // The JSON document plus its serialized form is several KB; on a board
+  // already carrying WiFi + MQTT + WS, refuse cleanly rather than risk an
+  // allocation failure mid-request. The dashboard just retries next poll.
+  if (ESP.getMaxAllocHeap() < 12288) {
+    request->send(503, "text/plain", "low memory");
+    return;
+  }
   time_t now = time(nullptr);
   long nowHour = (long)(now / 3600);
   long baseHour = nowHour - (VISIT_LOG_HOURS - 1); // oldest hour in the 30-day window

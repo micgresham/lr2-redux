@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface AnalyticsPayload {
   hourly24: number[];
@@ -31,21 +31,38 @@ export function useAnalytics(deviceUrl: string) {
   const [data, setData] = useState<AnalyticsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const inFlight = useRef(false);
+
   const fetchAnalytics = useCallback(async () => {
+    // The ESP32 has only a handful of sockets shared with the WebSocket and
+    // everything else; never stack a second request on a slow first one,
+    // and never let one hang forever holding a socket open.
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
-      const res = await fetch(`${base}/analytics`);
+      const res = await fetch(`${base}/analytics`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error(String(res.status));
       const json = (await res.json()) as AnalyticsPayload;
       setData(json);
       setError(null);
     } catch {
       setError("Couldn't load usage data from the device");
+    } finally {
+      inFlight.current = false;
     }
   }, [base]);
 
   useEffect(() => {
-    fetchAnalytics();
-    const id = setInterval(fetchAnalytics, POLL_MS);
-    return () => clearInterval(id);
+    // Defer the first request so it doesn't compete with the WebSocket
+    // connect and initial page-load requests for the device's sockets.
+    const first = setTimeout(fetchAnalytics, 1500);
+    const id = setInterval(() => {
+      if (!document.hidden) fetchAnalytics(); // no polling from a background tab
+    }, POLL_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
   }, [fetchAnalytics]);
 
   return { data, error, refetch: fetchAnalytics };
