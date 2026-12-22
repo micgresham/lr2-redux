@@ -449,13 +449,9 @@ a cat that briefly leaves and returns before `WAIT_TIMER` elapses:
 
 ```json
 {
-  "hourly24": [ /* 24 ints, oldest to newest */ ],
-  "daily30":  [ /* 30 ints, oldest to newest */ ],
-  "totalToday": 0,
-  "totalWeek": 0,
-  "total30Days": 0,
   "timeSynced": true,
-  "visitTimes": [ /* raw epoch seconds (UTC), oldest to newest, up to 300 */ ],
+  "visitBase": 1766000000,   /* oldest visit, epoch seconds (UTC) */
+  "visitDeltas": [ /* seconds between each visit and the previous one, up to 299 */ ],
   "dayStartHour": 6,
   "dayEndHour": 20
 }
@@ -477,9 +473,10 @@ a cat that briefly leaves and returns before `WAIT_TIMER` elapses:
 - The dashboard's Usage card (`UsageCard.tsx`) polls `/analytics` every 60s
   (visit counts change rarely — no need to ride the WebSocket telemetry
   stream), but **computes today/this-week/30-day totals and the daily bar
-  chart itself from the raw `visitTimes` array**, not from the `hourly24`/
-  `daily30`/`total*` fields the device precomputes. Those device-side
-  fields use a rolling 24-hour window in the device's UTC clock, not a
+  chart itself from the raw visit timestamps** (`visitBase` + `visitDeltas`,
+  decoded in `useAnalytics.ts`). The device used to also precompute
+  `hourly24`/`daily30`/`total*`; those were removed (2026-12-22) to shrink
+  the payload on a weak WiFi link, since nothing consumed them. They used a rolling 24-hour window in the device's UTC clock, not a
   real calendar-day boundary in the viewer's own timezone — a visit from
   late last night could otherwise still count as "today" depending on
   what time it is right now. Same reasoning as the Analytics tab's day/

@@ -1171,45 +1171,25 @@ static void handleAnalytics(AsyncWebServerRequest *request) {
     request->send(503, "text/plain", "low memory");
     return;
   }
-  time_t now = time(nullptr);
-  long nowHour = (long)(now / 3600);
-  long baseHour = nowHour - (VISIT_LOG_HOURS - 1); // oldest hour in the 30-day window
-
-  int hourly24[24] = {0};
-  int daily30[30] = {0};
-  int totalToday = 0, totalWeek = 0, total30Days = 0;
-
-  for (int i = 0; i < VISIT_LOG_HOURS; i++) {
-    long absHour = baseHour + i;
-    int idx = (int)(((absHour % VISIT_LOG_HOURS) + VISIT_LOG_HOURS) % VISIT_LOG_HOURS);
-    uint8_t count = visitLog[idx];
-    int dayOffset = (VISIT_LOG_HOURS - 1 - i) / 24; // 0 = today ... 29 = 29 days ago
-    if (dayOffset < 30) daily30[29 - dayOffset] += count; // oldest -> newest
-    total30Days += count;
-    if (dayOffset == 0) totalToday += count;
-    if (dayOffset < 7) totalWeek += count;
-    if (i >= VISIT_LOG_HOURS - 24) hourly24[i - (VISIT_LOG_HOURS - 24)] = count; // oldest -> newest
-  }
-
   JsonDocument doc;
-  JsonArray h24 = doc["hourly24"].to<JsonArray>();
-  for (int i = 0; i < 24; i++) h24.add(hourly24[i]);
-  JsonArray d30 = doc["daily30"].to<JsonArray>();
-  for (int i = 0; i < 30; i++) d30.add(daily30[i]);
-  doc["totalToday"] = totalToday;
-  doc["totalWeek"] = totalWeek;
-  doc["total30Days"] = total30Days;
   doc["timeSynced"] = ntpTimeSynced;
 
-  // Raw visit timestamps, oldest -> newest, for the Analytics page's visit
-  // list and day/night interval math. When the circular buffer hasn't
-  // wrapped yet (count < capacity), entries are simply 0..count-1 in
-  // insertion order; once full, the oldest entry is at visitTimesHead.
-  JsonArray times = doc["visitTimes"].to<JsonArray>();
+  // Visit timestamps, oldest -> newest, sent as the first epoch-second value
+  // plus successive differences (typically a few thousand seconds each, vs.
+  // 10-digit absolutes) - cuts the payload to roughly a third, which matters
+  // on this board's weak WiFi link. Per-day/hour totals are NOT sent: the
+  // dashboard buckets raw visits by the viewer's own timezone anyway. When
+  // the circular buffer hasn't wrapped (count < capacity) entries are
+  // 0..count-1; once full, the oldest is at visitTimesHead.
+  JsonArray deltas = doc["visitDeltas"].to<JsonArray>();
   int startIdx = (visitTimesCount < VISIT_TIMES_CAPACITY) ? 0 : visitTimesHead;
+  int32_t prev = 0;
   for (int i = 0; i < visitTimesCount; i++) {
     int idx = (startIdx + i) % VISIT_TIMES_CAPACITY;
-    times.add(visitTimes[idx]);
+    uint32_t t = visitTimes[idx];
+    if (i == 0) doc["visitBase"] = t;
+    else deltas.add((int32_t)(t - (uint32_t)prev));
+    prev = (int32_t)t;
   }
   doc["dayStartHour"] = cfg.dayStartHour;
   doc["dayEndHour"] = cfg.dayEndHour;

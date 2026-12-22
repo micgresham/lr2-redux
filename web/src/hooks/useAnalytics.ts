@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+// What the device sends: visit times as a base epoch plus successive deltas
+// (see handleAnalytics in main.cpp). Older firmware sent absolute
+// `visitTimes` instead; both are accepted so a mixed deploy can't break.
+interface RawAnalytics {
+  timeSynced: boolean;
+  visitBase?: number;
+  visitDeltas?: number[];
+  visitTimes?: number[];
+  dayStartHour: number;
+  dayEndHour: number;
+}
+
 export interface AnalyticsPayload {
-  hourly24: number[];
-  daily30: number[];
-  totalToday: number;
-  totalWeek: number;
-  total30Days: number;
   timeSynced: boolean;
   // Raw visit timestamps (epoch seconds, UTC), oldest -> newest. Day/night
   // classification happens client-side against each timestamp's local
@@ -14,6 +21,21 @@ export interface AnalyticsPayload {
   visitTimes: number[];
   dayStartHour: number;
   dayEndHour: number;
+}
+
+function decode(raw: RawAnalytics): AnalyticsPayload {
+  let visitTimes = raw.visitTimes ?? [];
+  if (raw.visitBase !== undefined) {
+    let t = raw.visitBase;
+    visitTimes = [t];
+    for (const d of raw.visitDeltas ?? []) visitTimes.push((t += d));
+  }
+  return {
+    timeSynced: raw.timeSynced,
+    visitTimes,
+    dayStartHour: raw.dayStartHour,
+    dayEndHour: raw.dayEndHour,
+  };
 }
 
 // Mirrors useDeviceConfigApi's URL handling - the HTTP API lives on the same
@@ -42,8 +64,7 @@ export function useAnalytics(deviceUrl: string) {
     try {
       const res = await fetch(`${base}/analytics`, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw new Error(String(res.status));
-      const json = (await res.json()) as AnalyticsPayload;
-      setData(json);
+      setData(decode((await res.json()) as RawAnalytics));
       setError(null);
     } catch {
       setError("Couldn't load usage data from the device");
