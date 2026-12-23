@@ -1738,6 +1738,11 @@ void setup() {
   // matching file actually exists in LittleFS, so it can't shadow them, but
   // this ordering is the belt-and-suspenders version of that guarantee.
   if (LittleFS.begin(true)) {
+    // Hashed asset filenames never change content, so let browsers keep them
+    // for good - on a weak WiFi link a repeat visit then costs no transfer
+    // of the bundle at all. Registered first so it wins over the "/" handler.
+    server.serveStatic("/assets", LittleFS, "/assets")
+        .setCacheControl("public, max-age=31536000, immutable");
     server.serveStatic("/", LittleFS, "/").setDefaultFile("index.html");
   } else {
     Serial.println("LittleFS mount failed - dashboard won't be served; run `pio run -t uploadfs`");

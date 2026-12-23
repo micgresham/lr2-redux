@@ -15,6 +15,8 @@ availability has varied session-to-session on this project; a firmware-only
 build should still be possible on a machine without Node.
 """
 
+import glob
+import gzip
 import os
 import shutil
 import subprocess
@@ -37,7 +39,33 @@ def build_web_dashboard():
     if not os.path.isdir(node_modules):
         subprocess.run(["npm", "install"], cwd=web_dir, check=True)
     subprocess.run(["npm", "run", "build:device"], cwd=web_dir, check=True)
+    gzip_assets()
     print("[build_web] done")
+
+
+def gzip_assets():
+    """Replace data/assets/*.js|css with .gz copies.
+
+    ESPAsyncWebServer's serveStatic transparently serves "<file>.gz" with
+    Content-Encoding: gzip when it exists, so the 485KB bundle crosses the
+    (often weak) WiFi link as ~144KB. index.html stays plain - it is tiny
+    and the default-file lookup is not worth the risk. mtime=0 keeps the
+    output byte-identical between builds so ETags don't churn needlessly.
+    """
+    saved = 0
+    for path in glob.glob(os.path.join(project_dir, "data", "assets", "*")):
+        if not path.endswith((".js", ".css")):
+            continue
+        with open(path, "rb") as f:
+            raw = f.read()
+        packed = gzip.compress(raw, compresslevel=9, mtime=0)
+        with open(path + ".gz", "wb") as f:
+            f.write(packed)
+        os.remove(path)
+        saved += len(raw) - len(packed)
+        print("[build_web] gzipped %s: %d -> %d bytes" % (os.path.basename(path), len(raw), len(packed)))
+    if saved:
+        print("[build_web] gzip saved %d bytes of LittleFS" % saved)
 
 
 build_web_dashboard()
